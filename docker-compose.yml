@@ -1,0 +1,100 @@
+# for local development
+version: "3.7"
+# services:
+services:
+  frontend:
+    build:
+      context: .
+      target: "develop-stage"
+    ports:
+      - "9204:9204"
+    working_dir: /var/www
+    volumes:
+      - "./frontend:/var/www"
+    networks:
+      - rede-local
+    command: /bin/sh -c "npm i && quasar dev -m pwa --port 9204 --host 0.0.0.0"
+
+
+  app:
+    build:
+      args:
+        user: dockerUser
+        uid: 1000
+      context: ./
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    working_dir: /var/www/
+    volumes:
+      - ./backend:/var/www
+      # - ./docker-config/xdebug/xdebug.ini:/usr/local/etc/php/conf.d/xdebug.ini
+      - ./docker-config/php/php.ini:/usr/local/etc/php/conf.d/php.ini
+    depends_on:
+      - db
+    networks:
+      - rede-local
+
+    # command: /bin/sh -c "php artisan migrate --seed && php artisan key:generate && php artisan passport:install"
+
+  db:
+    # Rodar Sequencia de comandos para criar o banco senges
+    # docker-compose exec -it db /opt/mssql-tools/bin/sqlcmd -S localhost -U SA -P MyPassword123
+    # CREATE DATABASE senges
+    # GO
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    restart: unless-stopped
+    tty: true
+    environment:
+      SA_PASSWORD: MyPassword123
+      ACCEPT_EULA: Y
+      MSSQL_PID: Developer
+      MSSQL_DBNAME: senges
+      MSSQL_TCP_PORT: 1433
+      MSSQL_DATA_DIR: /var/opt/mssql/data
+      MSSQL_LOG_DIR: /var/opt/mssql/log
+    ports:
+      - "1433:1433"
+    volumes:
+      - dbdata:/var/lib/mssql
+    networks:
+      - rede-local
+    # command: /bin/bash -c "/opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P MyPassword123 -Q 'CREATE DATABASE controle_estoque_seg'"
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - 8005:80
+    volumes:
+      - ./backend:/var/www
+      - ./docker-config/nginx:/etc/nginx/conf.d/
+    networks:
+      - rede-local
+    depends_on:
+      - app      
+
+  mailhog:
+    image: mailhog/mailhog
+    logging:
+      driver: "none" # disable saving logs
+    ports:
+      - 1025:1025 # smtp server
+      - 8025:8025 # web ui
+    networks:
+      - rede-local
+
+  scripts:
+    image: alpine:latest
+    volumes:
+      - "./:/app"
+    working_dir: /app
+    entrypoint: /bin/sh -c "cp ./docker-config/bash-stubs/* ./ && for file in ./*.stub; do mv \"$$file\" \"$${file%.stub}.sh\"; done"
+
+networks:
+  rede-local:
+    driver: bridge
+    external: true
+
+volumes:
+  dbdata:
+    driver: local
